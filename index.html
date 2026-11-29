@@ -912,22 +912,22 @@ const lesVisible = w => { if (!w || typeof w.text !== 'string' || !w.day) return
 function lesHTML() {
   if (!hasAccess() || !me || !me.nick) return '';
   const canPost = canPostAll(), mine = me.hw || {};
-  const list = dayles.filter(lesVisible).sort((a, b) => (a.subj || '') < (b.subj || '') ? -1 : (a.subj || '') > (b.subj || '') ? 1 : (a.n || 0) - (b.n || 0));
+  const list = dayles.filter(w => lesVisible(w) && (!hwSecs(w).length || isAdmin() || w.by === meId || (me && hwSecs(w).includes(me.sec)))).sort((a, b) => (a.subj || '') < (b.subj || '') ? -1 : (a.subj || '') > (b.subj || '') ? 1 : (a.n || 0) - (b.n || 0));
   let h = '<section class="card hw"><div class="head"><h2 style="margin:0">' + L('Covered today', 'ما أُخذ اليوم') + '</h2>' +
     (canPost ? '<button class="btn ghost" data-act="les">' + (ui === 'les' ? L('Close', 'إغلاق') : L('+ Add lesson', '+ أضف درساً')) + '</button>' : '') + '</div>' +
     '<p class="note">' + L('Tick the lessons you studied. Each tick gives points. They disappear at 8:10 AM tomorrow.', 'علّم الدروس اللي درستها. كل علامة بتعطيك نقاط. بتختفي الساعة 8:10 صباحاً بكرا.') + '</p>';
   if (ui === 'les' && canPost) {
     const opts = SUBJECTS.filter(s => s.groups[0].units.length).map(s => '<option' + (s.name === hwSubjDefault() ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('');
-    h += '<form id="lesForm" class="inl" style="margin-bottom:10px"><select id="lesSub" aria-label="Subject">' + opts + '</select>' + tchSelect('lesTch', initSubj(hwSubjDefault())) + '<input type="text" id="lesText" maxlength="160" required placeholder="' + L('Lesson taken today', 'الدرس اللي أخدناه اليوم') + '" aria-label="Lesson" style="flex:2 1 14em"><button class="btn">' + L('Post', 'نشر') + '</button></form>';
+    h += '<form id="lesForm" class="inl" style="margin-bottom:10px"><select id="lesSub" aria-label="Subject">' + opts + '</select>' + tchSelect('lesTch', initSubj(hwSubjDefault())) + '<input type="text" id="lesText" maxlength="160" required placeholder="' + L('Lesson taken today', 'الدرس اللي أخدناه اليوم') + '" aria-label="Lesson" style="flex:2 1 14em">' + secChecks('lesSecs') + '<button class="btn">' + L('Post', 'نشر') + '</button></form>';
   }
   if (!list.length) return h + '<p class="note">' + L('No lessons posted yet.', 'ما في دروس بعد.') + '</p></section>';
   h += '<ul class="hwl">' + list.map(w => { const d = mine['g_' + w.id], pts = VAL[SUBJ_BY_NAME[w.subj] || ''];
-    return '<li class="' + (d ? 'done' : '') + '"><input type="checkbox" data-lsdone="' + esc(w.id) + '"' + (d ? ' checked' : '') + ' aria-label="Studied"><div class="t"><span dir="auto">' + esc(w.text) + '</span><span class="due"><span class="tag">' + esc(w.subj || '') + '</span>' + (w.tch ? '<span class="tag">' + esc(w.tch) + '</span>' : '') + (pts ? '<span class="tag">+' + pts + '</span>' : '') + (w.byNick ? '<span class="tag">' + esc(w.byNick) + '</span>' : '') + '</span></div>' +
+    return '<li class="' + (d ? 'done' : '') + '"><input type="checkbox" data-lsdone="' + esc(w.id) + '"' + (d ? ' checked' : '') + ' aria-label="Studied"><div class="t"><span dir="auto">' + esc(w.text) + '</span><span class="due"><span class="tag">' + esc(w.subj || '') + '</span>' + (w.tch ? '<span class="tag">' + esc(w.tch) + '</span>' : '') + (hwSecs(w).length ? '<span class="tag">' + L('Section ', 'شعبة ') + esc(hwSecs(w).join(' + ')) + '</span>' : '') + (pts ? '<span class="tag">+' + pts + '</span>' : '') + '' + '</span></div>' +
       ((isAdmin() || w.by === meId) ? '<button class="x" data-lesdel="' + esc(w.id) + '" aria-label="Delete lesson">×</button>' : '') + '</li>'; }).join('') + '</ul></section>';
   return h;
 }
 function hwHTML() {
-  const LB = lobby(), member = !!(LB && me && (me.lobbies || []).includes(cur)); if (!member && !canPostAll()) return '';
+  const LB = lobby(), member = !!(LB && me && (me.lobbies || []).includes(cur)); if (!member && !canPostAll() && !(hasAccess() && me && me.nick)) return '';
   const canPost = canPostAll();
   const today = dkey(dayAgo(0)), tm = dkey(dayAgo(-1));
   const cutoff = afterBell() ? tm : today; // homework due today disappears when school ends
@@ -937,11 +937,11 @@ function hwHTML() {
     (canPost ? '<button class="btn ghost" data-act="hw">' + (ui === 'hw' ? 'Close' : '+ Add homework') + '</button>' : '') + '</div>';
   if (ui === 'hw' && canPost) {
     const opts = SUBJECTS.filter(s => s.groups[0].units.length).map(s => '<option>' + esc(s.name) + '</option>').join('');
-    h += '<form id="hwForm" class="inl" style="margin-bottom:10px"><select id="hwSub" aria-label="Subject">' + opts + '</select>' + tchSelect('hwTch', initSubj('')) + '<input type="date" id="hwDue" required value="' + tm + '" min="' + today + '" aria-label="Due date"><input type="text" id="hwText" maxlength="160" required placeholder="What to do" aria-label="Homework" style="flex:2 1 14em">' + (canPostAll() ? '<label class="allck"><input type="checkbox" id="hwAll" checked' + (member ? '' : ' disabled') + '> ' + L('Send to all races on the website', 'أرسله لكل السباقات على الموقع') + '</label>' + secChecks('hwSecs') : '') + '<button class="btn">Post</button></form>';
+    h += '<form id="hwForm" class="inl" style="margin-bottom:10px"><select id="hwSub" aria-label="Subject">' + opts + '</select>' + tchSelect('hwTch', initSubj('')) + '<input type="date" id="hwDue" required value="' + tm + '" min="' + today + '" aria-label="Due date"><input type="text" id="hwText" maxlength="160" required placeholder="What to do" aria-label="Homework" style="flex:2 1 14em">' + secChecks('hwSecs') + '<button class="btn">Post</button></form>';
   }
   if (!list.length) h += '<p class="note">' + (canPost ? 'No homework yet. Add what the teachers gave.' : 'No homework posted for now.') + '</p>';
   else h += '<ul class="hwl">' + list.map(w => { const d = mine[w.g ? 'g_' + w.id : cur + '_' + w.id]; const soon = w.due <= tm;
-    return '<li class="' + (d ? 'done' : '') + '"><input type="checkbox" data-hwdone="' + esc(w.id) + '" data-g="' + (w.g ? 1 : '') + '"' + (d ? ' checked' : '') + ' aria-label="Done"><div class="t"><span dir="auto">' + esc(w.text) + '</span><span class="due' + (soon ? ' soon' : '') + '"><span class="tag">' + esc(w.subj || '') + '</span>' + (w.tch ? '<span class="tag">' + esc(w.tch) + '</span>' : '') + (w.g ? '<span class="tag gtag">' + L('Everyone', 'للجميع') + '</span>' : '') + (w.byNick ? '<span class="tag">' + esc(w.byNick) + '</span>' : '') + (hwSecs(w).length ? '<span class="tag">' + L('Section ', 'شعبة ') + esc(hwSecs(w).join(' + ')) + '</span>' : '') + ' due ' + (w.due === today ? 'today' : w.due === tm ? 'tomorrow' : esc(fmtDate(w.due))) + '</span></div>' +
+    return '<li class="' + (d ? 'done' : '') + '"><input type="checkbox" data-hwdone="' + esc(w.id) + '" data-g="' + (w.g ? 1 : '') + '"' + (d ? ' checked' : '') + ' aria-label="Done"><div class="t"><span dir="auto">' + esc(w.text) + '</span><span class="due' + (soon ? ' soon' : '') + '"><span class="tag">' + esc(w.subj || '') + '</span>' + (w.tch ? '<span class="tag">' + esc(w.tch) + '</span>' : '') + (w.g && !hwSecs(w).length ? '<span class="tag gtag">' + L('Everyone', 'للجميع') + '</span>' : '') + '' + (hwSecs(w).length ? '<span class="tag">' + L('Section ', 'شعبة ') + esc(hwSecs(w).join(' + ')) + '</span>' : '') + ' due ' + (w.due === today ? 'today' : w.due === tm ? 'tomorrow' : esc(fmtDate(w.due))) + '</span></div>' +
       (((w.g && (isAdmin() || w.by === meId)) || (!w.g && (isCreator() || w.by === meId))) ? '<button class="x" data-hwdel="' + esc(w.id) + '" data-g="' + (w.g ? 1 : '') + '" aria-label="Delete homework">×</button>' : '') + '</li>'; }).join('') + '</ul>';
   return h + '</section>';
 }
@@ -1137,7 +1137,7 @@ function rulesHTML() {
     (BDAY_ON ? '<h2>عيد الميلاد</h2><ul><li>بيوم عيد ميلادك بتطلعلك كيكة صغيرة مع أغنية، وبتاخد <b>20 نقطة</b> بالسباق. مرة وحدة بسنة البكالوريا.</li><li>إذا عيد ميلادك فات أو بعد أكتر من 7 أشهر، بتاخد الكيكة والنقاط فوراً.</li><li>أصدقاؤك بيشوفوا 🎂 جنب اسمك بنفس اليوم بس. تاريخ ميلادك ما بيبين لحدا.</li></ul>' : '') +
     '<h2>الساعات</h2><ul><li>الساعات ليس لها نقاط. هي لك أنت لترى كم تدرس، ولتحافظ على أيامك المتتالية.</li></ul>' +
     '<h2>الواجبات</h2><ul><li>ينشر الواجبات مدير الموقع ومساعدو الإدارة الذين يختارهم فقط. يمكنهم نشرها لكل السباقات («للجميع») أو لسباق واحد. كل شخص يعلّم واجباته عندما ينهيها، والواجب يختفي بعد موعد تسليمه.</li></ul>' +
-    '<h2>ما أُخذ اليوم</h2><ul><li>مدير الموقع ومساعدو الإدارة ينشرون الدروس اللي أخدناها اليوم في كل مادة. كل شخص يعلّم الدروس اللي درسها في نفس اليوم ويحصل على نقاط، ولا يلزمه تعليمها كلها. تختفي الساعة 8:10 صباحاً من اليوم التالي.</li></ul>' +
+    '<h2>ما أُخذ اليوم</h2><ul><li>مدير الموقع ومساعدو الإدارة ينشرون الدروس اللي أخدناها اليوم في كل مادة. ينشرونها لشعبة أو أكثر، وكل واحد من تلك الشعب يشوفها حتى لو ما كان بسباق. كل شخص يعلّم الدروس اللي درسها في نفس اليوم ويحصل على نقاط، ولا يلزمه تعليمها كلها. تختفي الساعة 8:10 صباحاً من اليوم التالي.</li></ul>' +
     '<h2>طريقة الاستخدام</h2><ol><li>أنشئ حساباً باسم مستخدم وكلمة سر وكود الدخول الذي أخذته. احفظ كلمة السر: لا يمكن استرجاعها. ادخل بنفس الحساب من أي هاتف.</li><li>اختر اسمك وشعبتك (A أو A1 أو A2) ومادة الديانة التي تدرسها وتاريخ ميلادك.</li><li>أنشئ سباقاً واختر طريقة حساب اللغات، أو انضم لسباق برمز. اضغط «دعوة» لترسل الرابط لأصدقائك. يمكنك أن تكون في أكثر من سباق.</li><li>في صفحة المواد: اضغط على المادة، ثم على الوحدة، ثم «درست» عندما تنهي الدرس. اضغطه مرة ثانية كلما راجعته. زر «−» يلغي ضغطة بالغلط.</li><li>سجّل ساعاتك في صفحة الساعات، وشاهد إنجازك الأسبوعي في صفحة إنجازك.</li><li>غيّر اللغة والألوان من الأزرار في أعلى الصفحة.</li></ol>' +
     '<h2>الأمانة</h2><p>السباق قائم على الثقة بين الأصدقاء. علّم الدرس فقط عندما تدرسه فعلاً. الهدف أن ننجح كلنا. وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ.</p></section>';
   return '<section class="card rules">' +
@@ -1150,7 +1150,7 @@ function rulesHTML() {
     (BDAY_ON ? '<h2>Birthday</h2><ul><li>On your birthday you get a little cake with a song, and <b>20 points</b> in the race. Once per Bakaloria year.</li><li>If your birthday already passed or is more than 7 months away, you get the cake and the points right away.</li><li>Your race-mates see 🎂 next to your name on that day only. Nobody sees your date of birth.</li></ul>' : '') +
     '<h2>Hours</h2><ul><li>Hours don\'t give points. They\'re for you to see how much you study and to keep your streak going.</li></ul>' +
     '<h2>Homework</h2><ul><li>Only the website admin and the mini admins they choose can post homework, either for every race (marked Everyone) or for one race. Everyone ticks their own when it\'s done and earns points for it, and it disappears after its due date.</li></ul>' +
-    '<h2>Covered today</h2><ul><li>The website admin and the mini admins post the lessons taken today in each subject. Everyone ticks the ones they studied the same day and earns points; you don\'t have to tick them all. They disappear at 8:10 AM the next day.</li></ul>' +
+    '<h2>Covered today</h2><ul><li>The website admin and the mini admins post the lessons taken today in each subject. They post them for the sections they tick, and everyone in those sections sees them, even without being in a race. Everyone ticks the ones they studied the same day and earns points; you don\'t have to tick them all. They disappear at 8:10 AM the next day.</li></ul>' +
     '<h2>How to use</h2><ol><li>Create an account with a username, a password and the access code you were given. Remember your password: it can\'t be reset. Log in with the same account on any phone.</li><li>Pick your name, your section (A, A1 or A2), your religion subject and your date of birth.</li><li>Create a race and choose how languages count, or join one with a code. Tap Invite to send the link to friends. You can be in several races.</li><li>On the Subjects page: tap a subject, then a unit, then Studied when you finish a lesson. Tap it again every time you review. The − button undoes a mistake.</li><li>Log your hours on the Hours page and see your week on the إنجازك page.</li><li>Change the language and colours with the buttons at the top.</li></ol>' +
     '<h2>Honesty</h2><p>The race runs on trust between friends. Only tick a lesson when you really studied it. The goal is for all of us to pass. وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ</p></section>';
 }
@@ -1729,10 +1729,10 @@ document.addEventListener('submit', async ev => {
     const tkind = (f.querySelector('input[name=tKind]:checked') || {}).value === 'exam' ? 'exam' : 'test';
     try { await api.addDoc(api.collection(api.db, 'tests'), {name, kind: tkind, start, date, items, n: Date.now()}); ui = ''; $('testsBox').innerHTML = ''; render(); toast(L('Test announced', 'أُعلن الاختبار')); } catch (e) { toast(L('Could not save the test', 'تعذّر حفظ الاختبار')); } return; }
   if (f.id === 'hwForm' && api) { const tch = pickTch('hwTch'); if (tch === null) return; const text = $('hwText').value.trim().slice(0, 160), due = $('hwDue').value, subj = $('hwSub').value; if (!text || !due) return;
-    const all = canPostAll() && (!$('hwAll') || $('hwAll').checked || !(lobby() && (me.lobbies || []).includes(cur))), secs = pickedSecs('hwSecs'); if (!secs.length) { toast(L('Tick at least one section', 'علّم شعبة وحدة عالأقل')); return; }
+    const all = canPostAll(), secs = pickedSecs('hwSecs'); if (!secs.length) { toast(L('Tick at least one section', 'علّم شعبة وحدة عالأقل')); return; }
     try { await api.addDoc(all ? api.collection(api.db, 'allhw') : api.collection(api.db, 'lobbies', cur, 'homework'), {text, due, subj, secs: secs.length === SECS.length ? [] : secs, by: meId, n: Date.now(), ...(tch ? {tch} : {})}); $('hwText').value = ''; toast('Homework posted'); ui = ''; $('hwBox').innerHTML = ''; render(); } catch (e) { toast('Could not post homework'); } }
-  if (f.id === 'lesForm' && api && canPostAll()) { const tch = pickTch('lesTch'); if (tch === null) return; const text = $('lesText').value.trim().slice(0, 160), subj = $('lesSub').value; if (!text) return; lastHwSubj = subj;
-    try { await api.addDoc(api.collection(api.db, 'dayles'), {text, subj, day: todayKey(), by: meId, byNick: (me.nick || '').slice(0, 24), n: Date.now(), ...(tch ? {tch} : {})}); toast(L('Lesson added', 'أُضيف الدرس')); ui = ''; $('lesBox').innerHTML = ''; render(); } catch (e) { toast(L('Could not add the lesson', 'تعذّرت الإضافة')); } }
+  if (f.id === 'lesForm' && api && canPostAll()) { const tch = pickTch('lesTch'); if (tch === null) return; const text = $('lesText').value.trim().slice(0, 160), subj = $('lesSub').value; if (!text) return; lastHwSubj = subj; const secs = pickedSecs('lesSecs'); if (!secs.length) { toast(L('Tick at least one section', 'علّم شعبة وحدة عالأقل')); return; }
+    try { await api.addDoc(api.collection(api.db, 'dayles'), {text, subj, secs: secs.length === SECS.length ? [] : secs, day: todayKey(), by: meId, byNick: (me.nick || '').slice(0, 24), n: Date.now(), ...(tch ? {tch} : {})}); toast(L('Lesson added', 'أُضيف الدرس')); ui = ''; $('lesBox').innerHTML = ''; render(); } catch (e) { toast(L('Could not add the lesson', 'تعذّرت الإضافة')); } }
 });
 window.addEventListener('hashchange', () => { const c = hashCode(); if (c) { cur = c; ui = ''; sync(); } });
 
@@ -1861,7 +1861,7 @@ function playSound(kind) {
   } catch (e) {}
 }
 // ---- app updates: the home-screen app keeps an old copy, so check for a newer one ----
-const BUILD = "1795953600";
+const BUILD = "1795957200";
 let updShown = false;
 async function checkUpdate(manual) {
   if (DEMO || BUILD.startsWith('__')) return;
