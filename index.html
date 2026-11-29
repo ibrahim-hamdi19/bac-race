@@ -890,11 +890,17 @@ function lobbyHTML(my) {
   } else h += '<p class="note">Create a race and send the invite to your friends, or join one with a code.</p>';
   return h;
 }
+// School ends at 2:15 PM: after that, homework due today is hidden.
+const SCHOOL_END = 14 * 60 + 15;
+const afterBell = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes() >= SCHOOL_END; };
+let bellWas = afterBell();
+setInterval(() => { const now = afterBell(); if (now !== bellWas) { bellWas = now; if (typeof render === 'function') render(); } }, 30000);
 function hwHTML() {
   const LB = lobby(), member = !!(LB && me && (me.lobbies || []).includes(cur)); if (!member && !canPostAll()) return '';
   const canPost = canPostAll();
   const today = dkey(dayAgo(0)), tm = dkey(dayAgo(-1));
-  const list = [...(member ? homework.map(w => ({...w, g: false})) : []), ...ghw.map(w => ({...w, g: true}))].filter(w => typeof w.text === 'string' && w.due >= today && (!hwSecs(w).length || isAdmin() || w.by === meId || (me && hwSecs(w).includes(me.sec)))).sort((a, b) => a.due < b.due ? -1 : 1);
+  const cutoff = afterBell() ? tm : today; // homework due today disappears when school ends
+  const list = [...(member ? homework.map(w => ({...w, g: false})) : []), ...ghw.map(w => ({...w, g: true}))].filter(w => typeof w.text === 'string' && w.due >= cutoff && (!hwSecs(w).length || isAdmin() || w.by === meId || (me && hwSecs(w).includes(me.sec)))).sort((a, b) => a.due < b.due ? -1 : 1);
   const mine = (me && me.hw) || {};
   let h = '<section class="card hw"><div class="head"><h2 style="margin:0">Homework <span class="ar en-only" lang="ar" style="color:var(--mute);font-size:16px">· واجبات</span></h2>' +
     (canPost ? '<button class="btn ghost" data-act="hw">' + (ui === 'hw' ? 'Close' : '+ Add homework') + '</button>' : '') + '</div>';
