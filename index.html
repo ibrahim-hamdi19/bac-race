@@ -1267,12 +1267,14 @@ function adminHTML() {
 const normA = x => String(x || '').trim().toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ');
 function qRight(q, a) { if (a === undefined || a === null || a === '') return false; if (q.type === 'text') return (Array.isArray(q.answer) ? q.answer : [q.answer]).some(x => normA(x) === normA(a)); return String(q.answer) === String(a); }
 function quizVisible(z) { const tk = todayKey(); if (!z || !Array.isArray(z.questions) || !z.questions.length) return false; if (z.from && z.from > tk) return isAdmin(); if (z.to && z.to < tk) return false; const sc = Array.isArray(z.secs) ? z.secs : []; return !sc.length || isAdmin() || (me && sc.includes(me.sec)); }
-// Race page: a short list of تقييمات (name and date); tap to open the Tests page.
-function taqHTML() { const tk = todayKey(), cut = addDays(tk, -30), mk = (me && me.marks) || {};
-  const list = tests.filter(t => t && t.type === 'quiz' && typeof t.name === 'string' && t.date && t.date >= cut).sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 5);
+// Race page: every test and تقييم (name and date) under a "Tests and quizzes" drop-down; tap one to open the Tests page.
+let tqOpen = false;
+document.addEventListener('toggle', ev => { if (ev.target && ev.target.id === 'tqDet') tqOpen = ev.target.open; }, true);
+function taqHTML() { const mk = (me && me.marks) || {};
+  const list = tests.filter(t => t && typeof t.name === 'string' && t.date).sort((a, b) => a.date < b.date ? 1 : -1);
   if (!list.length) return '';
-  return '<section class="card taqc"><h2 style="margin:0 0 6px">' + L('Latest تقييمات', 'آخر التقييمات') + '</h2><ul class="taql">' + list.map(t => { const m = mk[t.id], out = outOfFor(t);
-    return '<li><button type="button" data-page="tests"><span dir="auto"><b>' + esc(t.name) + '</b>' + (t.subj ? ' <small>' + esc(t.subj) + '</small>' : '') + '</span><span class="taqd">' + esc(fmtDate(t.date)) + (m ? ' · <b>' + esc(String(m.m)) + (out ? '/' + out : '') + '</b>' : '') + '</span></button></li>'; }).join('') + '</ul></section>'; }
+  return '<section class="card taqc"><details id="tqDet"' + (tqOpen ? ' open' : '') + '><summary style="min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer"><h2 style="margin:0">' + L('Tests and quizzes', 'الاختبارات والتقييمات') + '</h2><span class="tag">' + list.length + '</span></summary><ul class="taql" style="margin-top:6px">' + list.map(t => { const m = mk[t.id], out = outOfFor(t);
+    return '<li><button type="button" data-page="tests"><span dir="auto"><b>' + esc(t.name) + '</b> <small>' + esc(TKIND(t)) + '</small>' + (t.subj ? ' <small>' + esc(t.subj) + '</small>' : '') + '</span><span class="taqd">' + esc(fmtDate(t.date)) + (m ? ' · <b>' + esc(String(m.m)) + (out ? '/' + out : '') + '</b>' : '') + '</span></button></li>'; }).join('') + '</ul></details></section>'; }
 function keepQDraft() { if (!qDraft) return; if ($('qTitle')) qDraft.title = $('qTitle').value.trim().slice(0, 60); if ($('qSubj')) qDraft.subj = $('qSubj').value; if ($('qTo')) qDraft.to = $('qTo').value; }
 function quizHTML() {
   const list = quizzes.filter(quizVisible).sort((a, b) => (b.n || 0) - (a.n || 0)), done = (me && me.quiz) || {};
@@ -1859,7 +1861,7 @@ function playSound(kind) {
   } catch (e) {}
 }
 // ---- app updates: the home-screen app keeps an old copy, so check for a newer one ----
-const BUILD = "1795792614";
+const BUILD = "1795953600";
 let updShown = false;
 async function checkUpdate(manual) {
   if (DEMO || BUILD.startsWith('__')) return;
