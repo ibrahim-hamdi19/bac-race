@@ -692,6 +692,7 @@ function earned(p, from, to) {
 }
 // Homework done = one new lesson of that subject, on the day it was ticked. Kept per race.
 const SUBJ_BY_NAME = Object.fromEntries(SUBJECTS.map(s => [s.name, s.k]));
+const todayNote = () => '<p class="note" style="margin:0 0 8px"><b>' + L('Today is: ', 'اليوم: ') + '</b>' + esc(new Date().toLocaleDateString(LOC(), {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'})) + '</p>';
 // Subjects with more than one teacher (like Maths) get a "which teacher?" choice when adding homework or lessons.
 const teachersOf = name => { const sb = SUBJECTS.find(x => x.name === name), a = []; if (sb) sb.groups.forEach(g => { if (g.who && !a.includes(g.who)) a.push(g.who); }); return a; };
 const tchOpts = ts => ts.length > 1 ? '<option value="">' + L('Which teacher?', 'أي أستاذ؟') + '</option>' + ts.map(t => '<option>' + esc(t) + '</option>').join('') : '';
@@ -715,6 +716,16 @@ const isBday = (p, tk) => BDAY_ON && Object.values((p && p.bday) || {}).includes
 // School notes: good +20, bad -20 (stored on each note, counted on the day it was sent).
 const NOTE_PTS = 20;
 function notePts(p, from, to) { let t = 0; const n = (p && p.notePts) || {}; for (const k in n) if (k >= from && k <= to && typeof n[k] === 'number') t += n[k]; return t; }
+// "Back to 0": the admin can zero someone's race points. Their real data stays, so it can be undone (delete zeroes/{uid}).
+// Counts only what they earn after the reset (today's points are measured against what they had when it was pressed).
+function racePtsZ(p, from, to, id) {
+  const z = id && zeroes[id]; if (!z || !z.day) return racePts(p, from, to).pts;
+  if (to < z.day) return 0;
+  const nd = addDays(z.day, 1); let pts = 0;
+  if (to >= nd) pts += racePts(p, from > nd ? from : nd, to).pts;
+  if (from <= z.day && to >= z.day) pts += Math.max(0, racePts(p, z.day, z.day).pts - (+z.base || 0));
+  return pts;
+}
 function racePts(p, from, to) { const e = earned(p, from, to), h = hwPts(p, from, to); return {pts: Math.round(e.pts + h.pts + markPts(p, from, to) + bdayPts(p, from, to) + notePts(p, from, to)), nw: e.nw, rv: e.rv, hw: h.n}; }
 const monthStart = () => { const d = dayAgo(0); d.setDate(1); return dkey(d); };
 const todayKey = () => dkey(dayAgo(0));
@@ -737,7 +748,7 @@ function totalH(p) { const h = (p && p.hours) || {}; let t = 0; for (const k in 
 
 // ---- state ----
 let api = null, meId = null, meName = '', authReady = false, me = null;
-let quizzes = [], qOpen = null, qAns = {}, qDraft = null, tests = [], testsUnsub = null, ghw = [], dayles = [], ghwUnsub = null, access = null, adminUids = null, codes = [], codesUnsub = null, authMode = 'login', players = {}, lobbyDocs = {}, homework = [], lobbyUnsub = new Map(), playersUnsub = null, hwUnsub = null, watching = null;
+let quizzes = [], qOpen = null, qAns = {}, qDraft = null, tests = [], testsUnsub = null, ghw = [], dayles = [], zeroes = {}, zeroArm = null, ghwUnsub = null, access = null, adminUids = null, codes = [], codesUnsub = null, authMode = 'login', players = {}, lobbyDocs = {}, homework = [], lobbyUnsub = new Map(), playersUnsub = null, hwUnsub = null, watching = null;
 let page = 'race', cur = null, ui = '', leaveArm = false, open = new Set(), pending = null, writing = false, toastT = null;
 try { page = localStorage.getItem('bac-page') || 'race'; cur = localStorage.getItem('bac-cur') || null; open = new Set(JSON.parse(localStorage.getItem('bac-open2') || '[]')); } catch (e) {}
 if (hashCode()) cur = hashCode();
@@ -937,7 +948,7 @@ function hwHTML() {
     (canPost ? '<button class="btn ghost" data-act="hw">' + (ui === 'hw' ? 'Close' : '+ Add homework') + '</button>' : '') + '</div>';
   if (ui === 'hw' && canPost) {
     const opts = SUBJECTS.filter(s => s.groups[0].units.length).map(s => '<option>' + esc(s.name) + '</option>').join('');
-    h += '<form id="hwForm" class="inl" style="margin-bottom:10px"><select id="hwSub" aria-label="Subject">' + opts + '</select>' + tchSelect('hwTch', initSubj('')) + '<input type="date" id="hwDue" required value="' + tm + '" min="' + today + '" aria-label="Due date"><input type="text" id="hwText" maxlength="160" required placeholder="What to do" aria-label="Homework" style="flex:2 1 14em">' + secChecks('hwSecs') + '<button class="btn">Post</button></form>';
+    h += todayNote() + '<form id="hwForm" class="inl" style="margin-bottom:10px"><select id="hwSub" aria-label="Subject">' + opts + '</select>' + tchSelect('hwTch', initSubj('')) + '<input type="date" id="hwDue" required value="' + tm + '" min="' + today + '" aria-label="Due date"><input type="text" id="hwText" maxlength="160" required placeholder="What to do" aria-label="Homework" style="flex:2 1 14em">' + secChecks('hwSecs') + '<button class="btn">Post</button></form>';
   }
   if (!list.length) h += '<p class="note">' + (canPost ? 'No homework yet. Add what the teachers gave.' : 'No homework posted for now.') + '</p>';
   else h += '<ul class="hwl">' + list.map(w => { const d = mine[w.g ? 'g_' + w.id : cur + '_' + w.id]; const soon = w.due <= tm;
@@ -1034,7 +1045,7 @@ function testFormHTML(o) {
     }));
     return '<div class="tsub"><div class="trow"><input type="checkbox" data-tsubj="' + s.k + '" aria-label="' + esc(s.name) + '"><button type="button" class="topen" data-topen><b dir="auto">' + esc(s.name) + '</b><svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button></div><div class="tkids" hidden>' + units + '</div></div>';
   }).join('');
-  return '<form id="' + o.id + '" class="panel"><p><b>' + o.title + '</b></p>' +
+  return '<form id="' + o.id + '" class="panel"><p><b>' + o.title + '</b></p>' + todayNote() +
     (o.p === 't' ? '<div class="inl" style="margin-bottom:10px"><label class="opt" style="flex:1"><input type="radio" name="tKind" value="test" checked><b>مذاكرة</b></label><label class="opt" style="flex:1"><input type="radio" name="tKind" value="exam"><b>امتحان</b></label></div>' : '') +
     '<div class="inl" style="margin-bottom:10px"><input type="text" id="' + o.p + 'Name" maxlength="40" required placeholder="' + o.ph + '" aria-label="' + L('Test name', 'اسم الاختبار') + '"></div>' +
     '<div class="inl" style="margin-bottom:10px"><label class="fl">' + L('Counts from', 'يبدأ العدّ من') + '<input type="date" id="' + o.p + 'Start" required value="' + todayKey() + '"></label><label class="fl">' + L('Date', 'الموعد') + '<input type="date" id="' + o.p + 'Date" required></label></div>' +
@@ -1077,7 +1088,7 @@ function testCard(t, done, rows, mode, kind) {
 }
 function quizFormHTML() {
   const opts = SUBJECTS.filter(s => s.groups[0].units.length).map(s => '<option>' + esc(s.name) + '</option>').join('');
-  return '<form id="quizForm" class="panel"><p><b>' + L('Add a تقييم', 'أضف تقييماً') + '</b></p><div class="stackf">' +
+  return '<form id="quizForm" class="panel"><p><b>' + L('Add a تقييم', 'أضف تقييماً') + '</b></p>' + todayNote() + '<div class="stackf">' +
     '<label class="fl">' + L('Name', 'الاسم') + '<input type="text" id="qName" maxlength="40" required placeholder="' + L('Like Physics تقييم', 'مثلاً: تقييم فيزياء') + '"></label>' +
     '<label class="fl">' + L('Subject', 'المادة') + '<select id="qSub">' + opts + '</select></label>' +
     '<label class="fl">' + L('Date', 'التاريخ') + '<input type="date" id="qDate" required value="' + todayKey() + '"></label>' +
@@ -1245,10 +1256,10 @@ function peopleHTML() {
     ppl.filter(p => p.uid).sort((a, b) => (a.uid === meId ? -1 : b.uid === meId ? 1 : a.title.localeCompare(b.title))).map(p => { const pk = perksAll[p.uid] || {}, have = Array.isArray(pk.themes) ? pk.themes : [];
       const open = openPerson === p.uid || rainFor === p.uid || warnFor === p.uid, hay = (p.title + ' ' + p.sub + ' ' + ((p.c && p.c.nameEn) || '') + ' ' + ((p.c && p.c.nameAr) || '')).toLowerCase();
       const hide = pplQ ? !hay.includes(pplQ) : (pplSec && p.grp !== pplSec && p.uid !== meId);
-      return '<div class="person' + (open ? ' open' : '') + '" data-pq="' + esc(hay) + '" data-grp="' + esc(p.grp || '') + '"' + (hide ? ' hidden' : '') + '><button type="button" class="pn ptog" data-ptog="' + esc(p.uid) + '" aria-expanded="' + open + '"><span class="pt"><b dir="auto">' + esc(p.title) + '</b><small dir="auto">' + esc(p.sub) + '</small></span>' + (pk.nosurp ? ' 🔇' : '') + (pk.hw ? ' <span class="tag">' + L('Homework', 'واجبات') + '</span>' : '') + '<i class="chev" aria-hidden="true">' + (open ? '▴' : '▾') + '</i></button>' + (!open ? '</div>' :
+      return '<div class="person' + (open ? ' open' : '') + '" data-pq="' + esc(hay) + '" data-grp="' + esc(p.grp || '') + '"' + (hide ? ' hidden' : '') + '><button type="button" class="pn ptog" data-ptog="' + esc(p.uid) + '" aria-expanded="' + open + '"><span class="pt"><b dir="auto">' + esc(p.title) + '</b><small dir="auto">' + esc(p.sub) + '</small></span>' + (pk.nosurp ? ' 🔇' : '') + (pk.hw ? ' <span class="tag">' + L('Mini admin', 'مساعد الإدارة') + '</span>' : '') + (zeroes[p.uid] ? ' <span class="tag">0</span>' : '') + '<i class="chev" aria-hidden="true">' + (open ? '▴' : '▾') + '</i></button>' + (!open ? '</div>' :
         (p.role === 'student' && (p.code || p.me) ? '<form class="offf" id="offForm" data-uid="' + esc(p.uid) + '" data-code="' + esc(p.code) + '"><p class="note" style="margin:6px 0">' + L('Official name (teachers see this; only you can change it)', 'الاسم الرسمي (بيشوفه الأساتذة؛ بس إنت فيك تغيّره)') + '</p><div class="inl"><input type="text" name="oEn" maxlength="40" required value="' + esc(((roster[p.uid] || p.c).nameEn) || '') + '" placeholder="English" dir="ltr" aria-label="' + L('Name in English', 'الاسم بالإنكليزي') + '"><input type="text" name="oAr" maxlength="40" required value="' + esc(((roster[p.uid] || p.c).nameAr) || '') + '" placeholder="عربي" dir="rtl" aria-label="' + L('Name in Arabic', 'الاسم بالعربي') + '"><button class="btn">' + L('Save', 'حفظ') + '</button></div></form>' + (p.code ? '<div style="margin:8px 0">' + L('Parent codes: ', 'أكواد الأهل: ') + parentChips(p.c) + '</div>' : (p.me ? '<p class="note" style="margin:8px 0">' + L('Save your name first, then you can make parent codes for yourself.', 'احفظ اسمك أول، وبعدين فيك تعمل أكواد أهل لإلك.') + '</p>' : '')) : '') +
         '<div class="chips">' +
-        '<button type="button" class="tk" data-rainopen="' + esc(p.uid) + '" data-rainname="' + esc(p.title) + '">' + L('Surprise', 'مفاجأة') + '</button>' + (p.uid !== meId ? '<button type="button" class="tk warnchip" data-warnopen="' + esc(p.uid) + '">' + L('Warning', 'تنبيه') + '</button>' : '') + (p.code && p.uid !== meId ? '<button type="button" class="tk' + (revokeArm === p.code ? ' on' : '') + '" data-revoke="' + esc(p.code) + '">' + (revokeArm === p.code ? L('Tap again to kick', 'اضغط مرة تانية للطرد') : L('Kick from website', 'اطرد من الموقع')) + '</button>' : '') + '<button type="button" class="tk' + (pk.hw ? ' on' : '') + '" data-perkhw="' + esc(p.uid) + '">' + L('Mini admin', 'مساعد الإدارة') + (pk.hw ? ' ✓' : '') + '</button><button type="button" class="tk' + (pk.nosurp ? ' on' : '') + '" data-nosurp="' + esc(p.uid) + '">' + (pk.nosurp ? L('Can\'t send surprises', 'ممنوع من المفاجآت') + ' 🔇' : L('Block surprises', 'امنعه من المفاجآت')) + '</button>' + SPECIAL.map(([k, en, ar, bg, ac]) => '<span class="pchip"><button type="button" class="tk' + (have.includes(k) ? ' on' : '') + '" data-perk="' + esc(p.uid) + '" data-k="' + k + '"><i class="dot" style="background:linear-gradient(135deg,' + bg + ' 50%,' + ac + ' 50%)"></i>' + (LANG === 'ar' ? ar : en) + '</button><button type="button" class="linkbtn" data-perkset="' + esc(p.uid) + '" data-k="' + k + '">' + L('Set', 'طبّق') + '</button></span>').join('') + '</div>' + (rainFor === p.uid ? rainPanelHTML(p.uid, p.title) : '') + (warnFor === p.uid ? warnPanelHTML(p.uid, p.title) : '') + '</div>'); }).join('') + '</section>';
+        '<button type="button" class="tk" data-rainopen="' + esc(p.uid) + '" data-rainname="' + esc(p.title) + '">' + L('Surprise', 'مفاجأة') + '</button>' + (p.uid !== meId ? '<button type="button" class="tk warnchip" data-warnopen="' + esc(p.uid) + '">' + L('Warning', 'تنبيه') + '</button>' : '') + (p.code && p.uid !== meId ? '<button type="button" class="tk' + (revokeArm === p.code ? ' on' : '') + '" data-revoke="' + esc(p.code) + '">' + (revokeArm === p.code ? L('Tap again to kick', 'اضغط مرة تانية للطرد') : L('Kick from website', 'اطرد من الموقع')) + '</button>' : '') + '<button type="button" class="tk' + (pk.hw ? ' on' : '') + '" data-perkhw="' + esc(p.uid) + '">' + L('Mini admin', 'مساعد الإدارة') + (pk.hw ? ' ✓' : '') + '</button>' + (p.role === 'student' ? '<button type="button" class="tk' + (zeroes[p.uid] ? ' on' : '') + '" data-zero="' + esc(p.uid) + '">' + (zeroes[p.uid] ? L('Undo reset ✓', 'ألغِ التصفير ✓') : zeroArm === p.uid ? L('Tap again: back to 0', 'اضغط مرة تانية للتصفير') : L('Back to 0 points', 'صفّر النقاط')) + '</button>' : '') + '<button type="button" class="tk' + (pk.nosurp ? ' on' : '') + '" data-nosurp="' + esc(p.uid) + '">' + (pk.nosurp ? L('Can\'t send surprises', 'ممنوع من المفاجآت') + ' 🔇' : L('Block surprises', 'امنعه من المفاجآت')) + '</button>' + SPECIAL.map(([k, en, ar, bg, ac]) => '<span class="pchip"><button type="button" class="tk' + (have.includes(k) ? ' on' : '') + '" data-perk="' + esc(p.uid) + '" data-k="' + k + '"><i class="dot" style="background:linear-gradient(135deg,' + bg + ' 50%,' + ac + ' 50%)"></i>' + (LANG === 'ar' ? ar : en) + '</button><button type="button" class="linkbtn" data-perkset="' + esc(p.uid) + '" data-k="' + k + '">' + L('Set', 'طبّق') + '</button></span>').join('') + '</div>' + (rainFor === p.uid ? rainPanelHTML(p.uid, p.title) : '') + (warnFor === p.uid ? warnPanelHTML(p.uid, p.title) : '') + '</div>'); }).join('') + '</section>';
 }
 function everyoneUids() { return [...new Set([meId, ...codes.filter(c => c.usedBy).map(c => c.usedBy)].filter(Boolean))]; }
 function allThemesHTML() { const n = everyoneUids().length;
@@ -1344,7 +1355,7 @@ function staffHwHTML() {
   const today = todayKey(), tm = dkey(dayAgo(-1)), opts = SUBJECTS.filter(s => s.groups[0].units.length).map(s => '<option' + (s.name === hwSubjDefault() ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('');
   const mine = ghw.filter(w => w.by === meId && typeof w.text === 'string').sort((a, b) => a.due < b.due ? -1 : 1);
   return '<section class="card"><h2>' + L('Give homework', 'أعطِ واجباً') + '</h2><p class="note">' + L('Students in the sections you tick see it in their homework list and tick it when it\'s done.', 'بيشوفه طلاب الشعب اللي بتعلّم عليها بقائمة الواجبات وبيعلّموا عليه لما يخلصوه.') + '</p>' +
-    '<form id="staffHw" class="stackf" style="margin-top:10px"><label class="fl">' + L('Subject', 'المادة') + '<select id="shSub">' + opts + '</select>' + tchSelect('shTch', initSubj(hwSubjDefault())) + '</label>' + secChecks('shSecs') + '<label class="fl">' + L('Homework', 'الواجب') + '<textarea id="shText" maxlength="160" required rows="3" dir="auto" placeholder="' + L('Like: solve exercises 1 to 5, page 24', 'مثلاً: حل التمارين من 1 لـ 5 صفحة 24') + '"></textarea></label><label class="fl">' + L('Due', 'موعد التسليم') + '<input type="date" id="shDue" required value="' + tm + '" min="' + today + '" dir="ltr"></label><div class="inl"><button class="btn">' + L('Post homework', 'انشر الواجب') + '</button></div></form>' +
+    todayNote() + '<form id="staffHw" class="stackf" style="margin-top:10px"><label class="fl">' + L('Subject', 'المادة') + '<select id="shSub">' + opts + '</select>' + tchSelect('shTch', initSubj(hwSubjDefault())) + '</label>' + secChecks('shSecs') + '<label class="fl">' + L('Homework', 'الواجب') + '<textarea id="shText" maxlength="160" required rows="3" dir="auto" placeholder="' + L('Like: solve exercises 1 to 5, page 24', 'مثلاً: حل التمارين من 1 لـ 5 صفحة 24') + '"></textarea></label><label class="fl">' + L('Due', 'موعد التسليم') + '<input type="date" id="shDue" required value="' + tm + '" min="' + today + '" dir="ltr"></label><div class="inl"><button class="btn">' + L('Post homework', 'انشر الواجب') + '</button></div></form>' +
     '<h2 style="margin-top:18px">' + L('Homework you gave', 'الواجبات اللي أعطيتها') + '</h2>' + (mine.length ? '<ul class="hwl">' + mine.map(w => '<li><div class="t"><span dir="auto">' + esc(w.text) + '</span><span class="due"><span class="tag">' + esc(w.subj || '') + '</span>' + (w.tch ? ' <span class="tag">' + esc(w.tch) + '</span>' : '') + (hwSecs(w).length ? ' <span class="tag">' + esc(hwSecs(w).join(' + ')) + '</span>' : '') + ' ' + L('due ', 'التسليم ') + esc(fmtDate(w.due)) + (w.due < today ? ' · ' + L('finished', 'انتهى') : '') + '</span></div><button class="x" data-hwdel="' + esc(w.id) + '" data-g="1" aria-label="' + L('Delete homework', 'احذف الواجب') + '">×</button></li>').join('') + '</ul>' : '<p class="note">' + L('Nothing yet.', 'لا شيء بعد.') + '</p>') + '</section>';
 }
 let lastHwSubj = '';
@@ -1371,7 +1382,7 @@ function notesBannerHTML() { let seen = 0; try { seen = +localStorage.getItem('b
   return '<div class="marknote notebanner" role="status"><p><b>' + L('New note from school', 'ملاحظة جديدة من المدرسة') + '</b></p>' + notesListHTML(nw.slice(0, 3), false) + '<button type="button" class="btn ghost" data-act="notesseen">' + L('OK', 'تمام') + '</button></div>'; }
 function adminNotesHTML() { return '<section class="card" style="margin-top:14px"><h2>' + L('School notes', 'ملاحظات المدرسة') + '</h2><p class="note">' + L('Send a good or bad note to a student. Their parents see it too.', 'أرسل ملاحظة حلوة أو سيئة لطالب. أهله بيشوفوها كمان.') + '</p>' + noteFormHTML(true) + '<details style="margin-top:12px"><summary class="note" style="min-height:44px;display:flex;align-items:center;cursor:pointer">' + L('All notes', 'كل الملاحظات') + ' (' + sentNotes.length + ')</summary>' + notesListHTML(sentNotes, true, true) + '</details></section>'; }
 function pastHTML() { const LB = lobby(); if (!LB || !(me && (me.lobbies || []).includes(cur))) return '';
-  const rounds = pastRounds(LB, 6).map(r => ({...r, top: Object.keys(players).map(id => ({id, sc: racePts(players[id], r.from, r.to).pts})).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc)})).filter(r => r.top.length);
+  const rounds = pastRounds(LB, 6).map(r => ({...r, top: Object.keys(players).map(id => ({id, sc: racePtsZ(players[id], r.from, r.to, id)})).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc)})).filter(r => r.top.length);
   if (!rounds.length) return '';
   const md = ['🥇', '🥈', '🥉'];
   return '<section class="card"><details><summary class="note" style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;font-size:16px;color:var(--ink)">' + L('Past rounds', 'الجولات السابقة') + ' (' + rounds.length + ')</summary>' +
@@ -1443,7 +1454,7 @@ function render() {
   const my = (me && me.lobbies) || [];
   if (!(ui === 'new' && $('newForm')) && !($('lobby').contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) $('lobby').innerHTML = ready ? lobbyHTML(my) : '';
   const mode = (lobby() && lobby().lang) || 'best', ms = lobby() ? roundNow(lobby()) : monthStart(), tk = todayKey();
-  const rows = Object.keys(players).map(id => ({id, p: players[id], sc: racePts(players[id], ms, tk).pts}));
+  const rows = Object.keys(players).map(id => ({id, p: players[id], sc: racePtsZ(players[id], ms, tk, id)}));
   const mx = Math.max(1, ...rows.map(r => r.sc));
   const by = rows.slice().sort((a, b) => b.sc - a.sc);
   const tr = $('track');
@@ -1468,7 +1479,7 @@ function render() {
     $('mine').innerHTML = '<h2>Your hours today</h2><div class="logger"><div class="big num">' + fmtH(t) + '<small>hours</small></div><div class="step"><button class="btn ghost sq" data-h="-0.5" aria-label="Remove half an hour">−</button><button class="btn sq" data-h="0.5" aria-label="Add half an hour">+</button><button class="btn ghost" data-h="1" dir="ltr">+1h</button></div></div><div class="week" aria-label="Your last 7 days">' + days.map(d => { const v = +h[dkey(d)] || 0; return '<div><span>' + fmtH(v) + '</span><i style="height:' + (v / wm * 56) + 'px"></i><span>' + dayShort(d) + '</span></div>'; }).join('') + '</div>' +
       '<p class="note" style="margin-top:14px">' + esc(me.nick) + ' · <span lang="ar">' + (me.religion === 'c' ? 'التربية المسيحية' : 'التربية الإسلامية') + '</span> · <button class="linkbtn" data-act="profile">' + L('Profile', 'ملفي') + '</button></p>'; }
   else $('mine').innerHTML = '<h2>Your hours today</h2><p class="note">Sign in to log hours.</p>';
-  const sc = ready ? racePts(cur && players[meId] ? players[meId] : me, ms, tk).pts : 0;
+  const sc = ready ? racePtsZ(cur && players[meId] ? players[meId] : me, ms, tk, meId) : 0;
   $('myScore').innerHTML = ready ? '<b class="num">' + sc + '</b><span class="note">' + L('points ', 'نقطة ') + (lobby() ? roundLabel(lobby()) : L('this month', 'هذا الشهر')) + '</span>' : '';
   $('subjects').innerHTML = subjectsHTML();
   $('weekBox').innerHTML = weekHTML(rows, mode);
@@ -1554,6 +1565,12 @@ document.addEventListener('click', async ev => {
     try { await api.addDoc(api.collection(api.db, 'lobbies', cur, 'surprises'), {to, from: meId, fromNick: (me.nick || '').slice(0, 24), items: [...rainPick], msg, at: Date.now()}); ui = ''; rainPick = new Set(); $('surpBox').innerHTML = ''; render(); toast(L('Sent! They\'ll see it when they open the site', 'أُرسلت! سيراها عندما يفتح الموقع')); } catch (e) { toast(L('Could not send', 'تعذّر الإرسال') + ' (' + ((e && e.code) || 'error') + ')'); } return; }
   if (rs && isAdmin() && api && rainPick.size) { const uid = rs.dataset.rainsend, msg = $('rainMsg') ? $('rainMsg').value.trim().slice(0, 80) : '';
     try { await api.setDoc(api.doc(api.db, 'perks', uid), {rain: {items: [...rainPick], msg, fromNick: (me.nick || '').slice(0, 24), at: Date.now()}}, {merge: true}); rainFor = null; rainPick = new Set(); render(); toast(L('Sent! They\'ll see it next time they open the site', 'أُرسلت! سيراها عندما يفتح الموقع')); } catch (e) { toast(L('Could not send', 'تعذّر الإرسال') + ' (' + ((e && e.code) || 'error') + ')'); } return; }
+  const zr = ev.target.closest('[data-zero]');
+  if (zr && isAdmin() && api) { const uid = zr.dataset.zero;
+    if (zeroes[uid]) { try { await api.deleteDoc(api.doc(api.db, 'zeroes', uid)); toast(L('Points restored', 'رجعت النقاط')); } catch (e) { toast(L('Could not save', 'تعذّر الحفظ')); } return; }
+    if (zeroArm !== uid) { zeroArm = uid; render(); setTimeout(() => { if (zeroArm === uid) { zeroArm = null; render(); } }, 4000); return; }
+    zeroArm = null; const st = students.find(x => x.uid === uid) || (uid === meId ? me : null), base = st ? racePts(st, todayKey(), todayKey()).pts : 0;
+    try { await api.setDoc(api.doc(api.db, 'zeroes', uid), {day: todayKey(), base, at: Date.now(), by: meId}); toast(L('Back to 0 points. You can undo it.', 'رجعت النقاط لصفر. تقدر تلغي التصفير.')); } catch (e) { toast(L('Could not save', 'تعذّر الحفظ') + ' (' + ((e && e.code) || 'error') + ')'); } return; }
   const phw = ev.target.closest('[data-perkhw]');
   if (phw && isAdmin() && api) { const uid = phw.dataset.perkhw, on = !(perksAll[uid] || {}).hw; try { await api.setDoc(api.doc(api.db, 'perks', uid), {hw: on}, {merge: true}); toast(on ? L('Now a mini admin: can post homework and what we took today', 'صار مساعد إدارة: يقدر ينشر الواجبات وما أُخذ اليوم') : L('Mini admin removed', 'أُزيلت صلاحية مساعد الإدارة')); } catch (e) { toast(L('Could not save', 'تعذّر الحفظ') + ' (' + ((e && e.code) || 'error') + ')'); } return; }
   const nsb = ev.target.closest('[data-nosurp]'); if (nsb && isAdmin() && api) { const u = nsb.dataset.nosurp, on = !(perksAll[u] || {}).nosurp; try { await api.setDoc(api.doc(api.db, 'perks', u), {nosurp: on}, {merge: true}); toast(on ? L('Blocked from sending surprises', 'انمنع من إرسال المفاجآت') : L('Can send surprises again', 'رجع يقدر يبعت مفاجآت')); } catch (e) { toast(L('Could not save', 'تعذّر الحفظ')); } return; }
@@ -1861,7 +1878,7 @@ function playSound(kind) {
   } catch (e) {}
 }
 // ---- app updates: the home-screen app keeps an old copy, so check for a newer one ----
-const BUILD = "1795957200";
+const BUILD = "1795960800";
 let updShown = false;
 async function checkUpdate(manual) {
   if (DEMO || BUILD.startsWith('__')) return;
@@ -1890,6 +1907,7 @@ async function start() {
     if (dataOn || !meId || !hasAny() || adminUids === null) return; dataOn = true; const uid = meId, r = isAdmin() ? 'admin' : ROLE();
     const col = (q, set) => F.onSnapshot(q, x => { const a = []; x.forEach(d => a.push({id: d.id, ...d.data()})); set(a); render(); }, () => {});
     if (r !== 'parent') ghwUnsub = col(F.collection(db, 'allhw'), a => ghw = a);
+    if (r !== 'parent') extraUnsubs.push(col(F.collection(db, 'zeroes'), a => { const z = {}; a.forEach(x => z[x.id] = x); zeroes = z; }));
     if (r !== 'parent') extraUnsubs.push(col(F.query(F.collection(db, 'dayles'), F.where('day', '>=', dkey(dayAgo(2)))), a => dayles = a));
     if (r === 'student' || r === 'admin') { extraUnsubs.push(col(F.collection(db, 'quizzes'), a => quizzes = a)); testsUnsub = col(F.collection(db, 'tests'), a => tests = a); extraUnsubs.push(col(F.query(F.collection(db, 'notes'), F.where('to', '==', uid)), a => { myNotes = a; notesLoaded = true; setTimeout(syncNotePts, 0); })); }
     if (r === 'admin' || r === 'supervisor') extraUnsubs.push(col(F.collection(db, 'notes'), a => sentNotes = a));
@@ -1906,7 +1924,7 @@ async function start() {
   const stopAll = () => { stopSurprises(); extraUnsubs.forEach(f => f()); extraUnsubs = []; roster = {}; notesLoaded = false; codesLoaded = studentsLoaded = false; students = []; kid = null; myNotes = []; sentNotes = []; kidNotes = []; stuPub = false; accData = null; for (const f of [meUnsub, accUnsub, admUnsub, ghwUnsub, testsUnsub, codesUnsub, playersUnsub, hwUnsub, perksUnsub, perksAllUnsub]) if (f) f(); meUnsub = accUnsub = admUnsub = ghwUnsub = testsUnsub = codesUnsub = playersUnsub = hwUnsub = perksUnsub = perksAllUnsub = null; perks = null; perksAll = {}; dataOn = false; };
   U.onAuthStateChanged(auth, u => {
     if (u && !(u.providerData || []).some(p => p.providerId === 'password')) { U.signOut(auth); return; } // old Google/guest sessions
-    stopAll(); authReady = true; meId = u ? u.uid : null; me = null; access = null; adminUids = null; codes = []; tests = []; ghw = []; dayles = []; players = {}; homework = []; watching = null;
+    stopAll(); authReady = true; meId = u ? u.uid : null; me = null; access = null; adminUids = null; codes = []; tests = []; ghw = []; dayles = []; zeroes = {}; players = {}; homework = []; watching = null;
     if (u) {
       admUnsub = F.onSnapshot(F.doc(db, 'meta', 'admins'), s => { adminUids = s.exists() && Array.isArray(s.data().uids) ? s.data().uids : []; startData(); startCodes(); render(); }, () => { adminUids = []; render(); });
       accUnsub = F.onSnapshot(F.doc(db, 'access', u.uid), s => { access = s.exists(); accData = s.exists() ? s.data() : null; startData(); render(); }, () => { access = false; render(); });
